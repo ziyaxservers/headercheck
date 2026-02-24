@@ -104,11 +104,16 @@ def evaluate(headers: dict) -> list[Check]:
     simple("x-frame-options", required_value={"deny", "sameorigin"})
     simple("referrer-policy")
     simple("permissions-policy")
+    simple("cross-origin-opener-policy", required_value={"same-origin", "same-origin-allow-popups"})
+    simple("cross-origin-resource-policy", required_value={"same-origin", "same-site"})
 
     leaks = [h for h in VERSION_HEADERS if h in headers and re.search(r"\d", headers[h])]
     checks.append(Check("version-disclosure", bool(leaks), ", ".join(f"{h}: {headers[h]}" for h in leaks),
                         ok=not leaks, notes=[f"{h} leaks a version" for h in leaks]))
     return checks
+
+
+GRADES = ["F", "D", "C", "B", "A", "A+"]
 
 
 def grade(checks: list[Check]) -> str:
@@ -123,12 +128,19 @@ def grade(checks: list[Check]) -> str:
     return "F"
 
 
+def meets(g: str, minimum: str) -> bool:
+    """True if grade g is at least `minimum` on the F..A+ scale."""
+    return GRADES.index(g) >= GRADES.index(minimum)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Grade a site's HTTP security headers.")
     ap.add_argument("url")
     ap.add_argument("-t", "--timeout", type=float, default=15.0)
     ap.add_argument("-k", "--insecure", action="store_true", help="skip TLS verification")
     ap.add_argument("-j", "--json", action="store_true")
+    ap.add_argument("--min-grade", choices=GRADES, default="B",
+                    help="lowest grade that still exits 0 (default: B)")
     args = ap.parse_args(argv)
 
     try:
@@ -145,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             "url": final_url, "grade": g,
             "checks": [c.__dict__ for c in checks],
         }, indent=2))
-        return 0 if g in ("A+", "A", "B") else 1
+        return 0 if meets(g, args.min_grade) else 1
 
     print(f"[*] {final_url}")
     print(f"[*] grade: {g}\n")
@@ -158,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  [{mark}] {c.name:<28} {state}")
         for n in c.notes:
             print(f"          - {n}")
-    return 0 if g in ("A+", "A", "B") else 1
+    return 0 if meets(g, args.min_grade) else 1
 
 
 if __name__ == "__main__":
